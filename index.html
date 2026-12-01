@@ -642,7 +642,7 @@ function formacionDeConjunto(nombre, catalogo) {
 }
 /* Campañas con nombre codificado cuyos conjuntos no llevan el nombre de la formación */
 const CAMPANIA_FORMACION = [
-  [/MAPASJUNG/i, /mapas del alma/i],
+  [/MAPASJUNG/i, /curso anual mapas del alma/i],
   [/DIPLOMATURAJUNG/i, /psicolog[ií]a anal[ií]tica/i],
 ];
 function inversionPorFormacion(a, b) {
@@ -651,7 +651,12 @@ function inversionPorFormacion(a, b) {
   const catalogo = Object.keys(nombres).map(id => ({ id, p: palabras(nombres[id]) }));
   const porCampania = camp => {
     const r = CAMPANIA_FORMACION.find(([c]) => c.test(camp));
-    return r ? Object.keys(nombres).find(id => r[1].test(nombres[id]) && !/cuota/i.test(nombres[id])) || null : null;
+    if (!r) return null;
+    // Si hay varios productos con ese nombre (cuotas, ediciones anteriores), el de más visitas
+    const vistos = {};
+    D.items.forEach(x => { vistos[x.item_id] = (vistos[x.item_id] || 0) + (+x.vistos || 0); });
+    return Object.keys(nombres).filter(id => r[1].test(nombres[id]) && !/cuota/i.test(nombres[id]))
+      .sort((x, y) => (vistos[y] || 0) - (vistos[x] || 0))[0] || null;
   };
   const ids = idsMeta(), cache = {}, inv = {};
   let sinAsignar = 0;
