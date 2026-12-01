@@ -190,7 +190,7 @@ p.periodo{margin:0 0 10px;font-size:12px}
   <div class="two" style="margin-top:12px">
     <div class="card comp">
       <h3 class="tit">Inscripciones por día</h3>
-      <div class="leyenda"><span><i style="background:var(--violeta)"></i>En la web</span><span><i style="background:var(--teal)"></i>Por WhatsApp o recepción</span></div>
+      <div class="leyenda"><span><i style="background:var(--violeta)"></i>Nuevas en la web</span><span><i style="background:var(--teal)"></i>Por WhatsApp o recepción</span><span><i style="background:#C9B3D9"></i>Cuotas en la web</span></div>
       <div class="graf"><canvas id="gInscr"></canvas></div>
     </div>
     <div class="card comp">
@@ -202,7 +202,7 @@ p.periodo{margin:0 0 10px;font-size:12px}
   <div class="two" style="margin-top:12px">
     <div class="card comp">
       <h3 class="tit">Ingresos por día</h3>
-      <div class="leyenda"><span><i style="background:var(--violeta)"></i>En la web</span><span><i style="background:var(--teal)"></i>Por WhatsApp o recepción</span><span><i class="ln" style="background:var(--ambar)"></i>Ticket promedio</span></div>
+      <div class="leyenda"><span><i style="background:var(--violeta)"></i>Nuevas en la web</span><span><i style="background:var(--teal)"></i>Por WhatsApp o recepción</span><span><i style="background:#C9B3D9"></i>Cuotas en la web</span><span><i class="ln" style="background:var(--ambar)"></i>Ticket promedio (sin cuotas)</span></div>
       <div class="graf"><canvas id="gIng"></canvas></div>
     </div>
     <div class="card comp">
@@ -220,7 +220,11 @@ p.periodo{margin:0 0 10px;font-size:12px}
   <h2 style="margin-top:0">En la web</h2>
   <div class="wrap"><table id="tF"></table></div>
   <p class="nota" id="notaPautaF"></p>
-  <p class="nota">“Invertido en Meta” suma, en pesos al dólar BNA de cada día, la inversión de los conjuntos de anuncios que llevan el nombre de la formación. Cada formación es un producto de la tienda. “Vieron la ficha” cuenta las veces que se abrió la página de la formación; “Eligieron modalidad” es cuando seleccionan modalidad y cantidad de asistentes; “Completaron asistentes” es cuando pasan al detalle de los asistentes; “Se inscribieron” es el pago confirmado (o la inscripción, si es gratuita). Tocá el título de una columna para ordenar.</p>
+  <p class="nota">“Invertido en Meta” suma, en pesos al dólar BNA de cada día, la inversión de los conjuntos de anuncios que llevan el nombre de la formación. Cada formación es un producto de la tienda; las modalidades (presencial, online, fechas) se suman a su formación. “Vieron la ficha” cuenta las veces que se abrió la página de la formación; “Eligieron modalidad” es cuando seleccionan modalidad y cantidad de asistentes; “Completaron asistentes” es cuando pasan al detalle de los asistentes; “Se inscribieron” es el pago confirmado (o la inscripción, si es gratuita). Tocá el título de una columna para ordenar.</p>
+
+  <h2>Cuotas de cursos en marcha (web)</h2>
+  <div class="wrap"><table id="tCuotas"></table></div>
+  <p class="nota">Pagos mensuales de alumnos que ya están cursando (productos “CUOTA …” de la tienda). No son inscripciones nuevas: por eso no se suman arriba ni en las inscripciones del Resumen.</p>
 
   <h2>Por WhatsApp o recepción</h2>
   <div class="wrap"><table id="tFoff"></table></div>
@@ -414,6 +418,7 @@ function calc(a, b) {
   const meta = D.meta.filter(x => en(x, a, b));
   const ven = D.ventas.filter(x => en(x, a, b));
   const comp = D.compras.filter(x => en(x, a, b));
+  const cuo = D.items.filter(x => en(x, a, b) && esCuota(x.item));
   const venArs = ven.filter(x => x.importe != null);   // ya viene en pesos (lo pagado en dólares, convertido)
   const metaWa = meta.filter(x => x.resultado_tipo === 'conversaciones');
   return {
@@ -421,6 +426,8 @@ function calc(a, b) {
     inscrWeb: suma(tr, 'compras'),
     inscrWebPagas: comp.filter(x => x.ingresos > 0).reduce((s, x) => s + x.compras, 0),
     ingresosWeb: suma(tr, 'ingresos'),
+    cuotasWeb: suma(cuo, 'comprados'),
+    ingresosCuotas: suma(cuo, 'ingresos'),
     ventasOff: ven.length,
     ingresosOff: suma(venArs, 'importe'),
     invMetaArs: suma(meta, 'gasto_ars'),
@@ -554,21 +561,25 @@ function pResumen() {
   const webComparable = P.pa >= INICIO_WEB;           // el período anterior también tiene medición web
   const dWeb = (a, b, bueno) => webComparable ? delta(a, b, bueno) : '<span>sin comparación: la web se mide desde el 23/10</span>';
   const costoConv = A.convWa ? A.gastoWaArs / A.convWa : null, costoConvB = B.convWa ? B.gastoWaArs / B.convWa : null;
-  const iTot = A.inscrWeb + A.ventasOff, iTotB = B.inscrWeb + B.ventasOff;
+  // Las cuotas de cursos en marcha no son inscripciones nuevas: se muestran aparte
+  const nuevas = X => Math.max(0, X.inscrWeb - X.cuotasWeb), nuevasPagas = X => Math.max(0, X.inscrWebPagas - X.cuotasWeb);
+  const ingNuevos = X => Math.max(0, X.ingresosWeb - X.ingresosCuotas);
+  const iTot = nuevas(A) + A.ventasOff, iTotB = nuevas(B) + B.ventasOff;
   const $Tot = A.ingresosWeb + A.ingresosOff, $TotB = B.ingresosWeb + B.ingresosOff;
-  const ticket = A.inscrWebPagas ? A.ingresosWeb / A.inscrWebPagas : null;
+  const ticket = nuevasPagas(A) ? ingNuevos(A) / nuevasPagas(A) : null;
   const fila = (l, v, d) => '<div class="row"><span class="l">' + l + '</span><span class="v">' + v + '</span>' + (d ? '<span class="d">' + d + '</span>' : '') + '</div>';
   const blk = (t, big, bigd, filas) => '<div class="blk"><h3>' + t + '</h3><div class="big">' + big + '</div><div class="bigd">' + bigd + '</div>' + filas.join('') + '</div>';
   $('kpis').innerHTML = [
-    blk('Inscripciones', n0(iTot), dWeb(iTot, iTotB, 1), [
-      fila('En la web', n0(A.inscrWeb), n0(A.inscrWebPagas) + ' pagas · ' + n0(A.inscrWeb - A.inscrWebPagas) + ' gratuitas'),
+    blk('Inscripciones nuevas', n0(iTot), dWeb(iTot, iTotB, 1), [
+      fila('En la web', n0(nuevas(A)), n0(nuevasPagas(A)) + ' pagas · ' + n0(nuevas(A) - nuevasPagas(A)) + ' gratuitas'),
       fila('Por WhatsApp o recepción', n0(A.ventasOff), delta(A.ventasOff, B.ventasOff, 1)),
-      fila('Ficha → inscripción en la web', A.fichas ? pct(A.inscrWeb, A.fichas) : '—'),
+      fila('Cuotas de cursos en marcha (web)', n0(A.cuotasWeb), 'aparte: no son inscripciones nuevas'),
     ]),
     blk('Ingresos', pesos($Tot), dWeb($Tot, $TotB, 1), [
-      fila('En la web', pesos(A.ingresosWeb)),
+      fila('Inscripciones nuevas en la web', pesos(ingNuevos(A))),
+      fila('Cuotas en la web', pesos(A.ingresosCuotas)),
       fila('Por WhatsApp o recepción', pesos(A.ingresosOff), delta(A.ingresosOff, B.ingresosOff, 1)),
-      fila('Ticket promedio en la web', pesos(ticket)),
+      fila('Ticket promedio (nuevas en la web)', pesos(ticket)),
     ]),
     blk('Pauta', pesos(A.invMetaArs), delta(A.invMetaArs, B.invMetaArs, 0), [
       fila('Meta en dólares', usd(A.invMetaUsd)),
@@ -584,16 +595,18 @@ function pResumen() {
   ].join('');
   $('notaPeriodo').textContent = fechaL(P.a) + ' al ' + fechaL(P.b) + ' (' + P.n + (P.n === 1 ? ' día' : ' días') + ') · comparado con ' + (P.n === 1 ? 'el día anterior' : 'los ' + P.n + ' días anteriores') + ' · el día de hoy no se incluye porque está incompleto';
   const L = rangoDias(P.a, P.b);
+  const cuoD = porDia(D.items, P.a, P.b, 'comprados', x => esCuota(x.item)), cuoIngD = porDia(D.items, P.a, P.b, 'ingresos', x => esCuota(x.item));
   barras('gInscr', L, [
-    { n: 'En la web', d: porDia(D.trafico, P.a, P.b, 'compras'), c: C.violeta },
-    { n: 'Por WhatsApp o recepción', d: porDia(D.ventas, P.a, P.b), c: C.teal }]);
+    { n: 'Nuevas en la web', d: porDia(D.trafico, P.a, P.b, 'compras').map((v, i) => Math.max(0, v - cuoD[i])), c: C.violeta },
+    { n: 'Por WhatsApp o recepción', d: porDia(D.ventas, P.a, P.b), c: C.teal },
+    { n: 'Cuotas en la web', d: cuoD, c: '#C9B3D9' }]);
   barras('gInv', L, [{ n: 'Meta', d: porDia(D.meta, P.a, P.b, 'gasto_ars'), c: C.violeta }], pesos);
 
   // Ingresos por día + ticket promedio (ingresos / inscripciones pagas, web + fuera de la web)
-  const ingWeb = porDia(D.trafico, P.a, P.b, 'ingresos'), ingOff = porDia(D.ventas, P.a, P.b, 'importe');
-  const pagWeb = porDia(D.compras, P.a, P.b, 'compras', x => x.ingresos > 0), pagOff = porDia(D.ventas, P.a, P.b, null, x => x.importe > 0);
+  const ingWeb = porDia(D.trafico, P.a, P.b, 'ingresos').map((v, i) => Math.max(0, v - cuoIngD[i])), ingOff = porDia(D.ventas, P.a, P.b, 'importe');
+  const pagWeb = porDia(D.compras, P.a, P.b, 'compras', x => x.ingresos > 0).map((v, i) => Math.max(0, v - cuoD[i])), pagOff = porDia(D.ventas, P.a, P.b, null, x => x.importe > 0);
   grafico('gIng', L, {
-    barras: [{ n: 'En la web', d: ingWeb, c: C.violeta }, { n: 'Por WhatsApp o recepción', d: ingOff, c: C.teal }],
+    barras: [{ n: 'Nuevas en la web', d: ingWeb, c: C.violeta }, { n: 'Por WhatsApp o recepción', d: ingOff, c: C.teal }, { n: 'Cuotas en la web', d: cuoIngD, c: '#C9B3D9' }],
     lineas: [{ n: 'Ticket promedio', num: ingWeb.map((v, i) => v + ingOff[i]), den: pagWeb.map((v, i) => v + pagOff[i]), c: C.ambar }],
     fmt: pesos, fmtEje: pesosC,
   });
@@ -612,14 +625,27 @@ function pResumen() {
   });
 }
 
-function itemsPeriodo(a, b) {
+/*
+ * Formaciones de la web. Al pagar, GA4 registra el producto con la modalidad elegida
+ * ("Taller de cacao - presencial", "… - online-2027-04-15"): esas filas son el mismo producto
+ * y se suman a su formación. Las cuotas de cursos en marcha ("CUOTA NOVIEMBRE") van aparte:
+ * no son inscripciones nuevas.
+ */
+const esCuota = n => /cuota/i.test(String(n || ''));
+const sinModalidad = n => String(n || '').replace(/\s+-\s+(online|presencial)[a-z-]*?(-\d{4}-\d{2}-\d{2})?\s*$/i, '').trim();
+const claveFormacion = n => palabras(sinModalidad(n)).join(' ') || String(n);
+function agruparItems(a, b, cuotas) {
   const m = {};
-  D.items.filter(x => en(x, a, b)).forEach(x => {
-    const o = m[x.item_id] = m[x.item_id] || { id: x.item_id, item: x.item, vistos: 0, agregados: 0, en_checkout: 0, comprados: 0, ingresos: 0 };
-    ['vistos', 'agregados', 'en_checkout', 'comprados', 'ingresos'].forEach(k => o[k] += +x[k] || 0);
+  D.items.filter(x => en(x, a, b) && esCuota(x.item) === cuotas).forEach(x => {
+    const k = claveFormacion(x.item);
+    const o = m[k] = m[k] || { id: k, item: sinModalidad(x.item), vistosNombre: -1, vistos: 0, agregados: 0, en_checkout: 0, comprados: 0, ingresos: 0 };
+    ['vistos', 'agregados', 'en_checkout', 'comprados', 'ingresos'].forEach(c => o[c] += +x[c] || 0);
+    if ((+x.vistos || 0) > o.vistosNombre && !/\s-\s(online|presencial)/i.test(x.item)) { o.vistosNombre = +x.vistos || 0; o.item = x.item; }   // nombre: el del producto, no el de la modalidad
   });
   return Object.values(m).map(o => (o.tasa = o.vistos ? o.comprados / o.vistos : null, o));
 }
+function itemsPeriodo(a, b) { return agruparItems(a, b, false); }
+function cuotasPeriodo(a, b) { return agruparItems(a, b, true); }
 
 /*
  * Inversión de Meta por formación. Los conjuntos de anuncios se nombran como la formación
@@ -648,7 +674,7 @@ const CAMPANIA_FORMACION = [
 function inversionPorFormacion(a, b) {
   const nombres = {};
   D.items.forEach(x => { nombres[x.item_id] = x.item; });
-  const catalogo = Object.keys(nombres).map(id => ({ id, p: palabras(nombres[id]) }));
+  const catalogo = Object.keys(nombres).filter(id => !esCuota(nombres[id])).map(id => ({ id, p: palabras(nombres[id]) }));
   const porCampania = camp => {
     const r = CAMPANIA_FORMACION.find(([c]) => c.test(camp));
     if (!r) return null;
@@ -664,9 +690,11 @@ function inversionPorFormacion(a, b) {
     const k = ids.conj(x);
     if (!(k in cache)) cache[k] = formacionDeConjunto(ids.nomConj(k), catalogo) || porCampania(ids.nomCamp(ids.camp(x)) + ' ' + x.campania);
     const f = cache[k];
-    if (f) inv[f] = (inv[f] || 0) + (x.gasto_ars || 0); else sinAsignar += x.gasto_ars || 0;
+    if (f) { const kf = claveFormacion(nombres[f]); inv[kf] = (inv[kf] || 0) + (x.gasto_ars || 0); } else sinAsignar += x.gasto_ars || 0;
   });
-  return { inv, sinAsignar, nombres };
+  const nombrePorClave = {};
+  Object.values(nombres).forEach(n => { if (!esCuota(n)) nombrePorClave[claveFormacion(n)] = sinModalidad(n); });
+  return { inv, sinAsignar, nombres: nombrePorClave };
 }
 function pFormaciones() {
   const q = ($('buscarF').value || '').toLowerCase();
@@ -686,6 +714,13 @@ function pFormaciones() {
     { t: 'Ingresos', k: 'ingresos', f: pesos },
     { t: 'Invertido en Meta', k: 'meta', f: v => v ? pesos(v) : '—' },
   ], itF, { orden: 'vistos', total: tot });
+
+  const cu = cuotasPeriodo(P.a, P.b).filter(o => o.comprados > 0 && (!q || String(o.item).toLowerCase().includes(q)));
+  tabla($('tCuotas'), [
+    { t: 'Curso y cuota', k: 'item' },
+    { t: 'Cuotas pagadas', k: 'comprados', f: v => '<b>' + n0(v) + '</b>' },
+    { t: 'Ingresos', k: 'ingresos', f: pesos },
+  ], cu, { orden: 'ingresos', total: { comprados: suma(cu, 'comprados'), ingresos: suma(cu, 'ingresos') } });
 
   const off = {};
   D.ventas.filter(x => en(x, P.a, P.b)).forEach(x => {
