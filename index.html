@@ -161,6 +161,7 @@ p.periodo{margin:0 0 10px;font-size:12px}
         <option value="mesant">Mes anterior</option>
         <option value="anio">Año 2026</option>
         <option value="pers">Personalizado…</option>
+        <optgroup label="Meses" id="optMeses"></optgroup>
       </select>
       <span id="persBox" style="display:none"><input type="date" id="desde" aria-label="Desde"> <input type="date" id="hasta" aria-label="Hasta"></span>
     </div>
@@ -218,7 +219,8 @@ p.periodo{margin:0 0 10px;font-size:12px}
   <div class="ctrl" style="margin-bottom:12px"><input type="search" id="buscarF" placeholder="Buscar formación…" aria-label="Buscar formación"></div>
   <h2 style="margin-top:0">En la web</h2>
   <div class="wrap"><table id="tF"></table></div>
-  <p class="nota">Cada formación es un producto de la tienda. “Vieron la ficha” cuenta las veces que se abrió la página de la formación; “Eligieron modalidad” es cuando seleccionan modalidad y cantidad de asistentes; “Completaron asistentes” es cuando pasan al detalle de los asistentes; “Se inscribieron” es el pago confirmado (o la inscripción, si es gratuita). Tocá el título de una columna para ordenar.</p>
+  <p class="nota" id="notaPautaF"></p>
+  <p class="nota">“Invertido en Meta” suma, en pesos al dólar BNA de cada día, la inversión de los conjuntos de anuncios que llevan el nombre de la formación. Cada formación es un producto de la tienda. “Vieron la ficha” cuenta las veces que se abrió la página de la formación; “Eligieron modalidad” es cuando seleccionan modalidad y cantidad de asistentes; “Completaron asistentes” es cuando pasan al detalle de los asistentes; “Se inscribieron” es el pago confirmado (o la inscripción, si es gratuita). Tocá el título de una columna para ordenar.</p>
 
   <h2>Por WhatsApp o recepción</h2>
   <div class="wrap"><table id="tFoff"></table></div>
@@ -372,9 +374,25 @@ const sumar = (f, n) => { const d = new Date(f + 'T12:00:00Z'); d.setUTCDate(d.g
 const dias = (a, b) => Math.round((new Date(b + 'T12:00:00Z') - new Date(a + 'T12:00:00Z')) / 864e5) + 1;
 function rangoDias(a, b) { const r = []; for (let f = a; f <= b; f = sumar(f, 1)) r.push(f); return r; }
 
+const MESES_NOM = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+function mesSig(iso) { const y = +iso.slice(0, 4), m = +iso.slice(5, 7); return m === 12 ? (y + 1) + '-01-01' : y + '-' + String(m + 1).padStart(2, '0') + '-01'; }
+/* Lista de meses (del más reciente al primero con datos) para elegir directamente en el período */
+function poblarMeses() {
+  const g = $('optMeses'), fin = D.hasta.slice(0, 7);
+  let m = '2026-01', ops = [];
+  while (m <= fin) { ops.unshift('<option value="m:' + m + '">' + MESES_NOM[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4) + '</option>'); m = mesSig(m + '-01').slice(0, 7); }
+  g.innerHTML = ops.join('');
+}
 function calcularPeriodo() {
   const v = $('periodo').value, h = D.hasta;
   let a, b = h;
+  if (v.startsWith('m:')) {                       // un mes elegido de la lista: se compara con el mes anterior completo
+    a = v.slice(2) + '-01';
+    const fin = sumar(mesSig(a), -1);
+    b = fin < h ? fin : h;
+    const pb = sumar(a, -1), pa = pb.slice(0, 8) + '01';
+    return { a, b, pa, pb, n: dias(a, b) };
+  }
   if (v === 'mes') a = h.slice(0, 8) + '01';
   else if (v === 'mesant') { const p = sumar(h.slice(0, 8) + '01', -1); a = p.slice(0, 8) + '01'; b = p; }
   else if (v === 'anio') a = h.slice(0, 4) + '-01-01';
@@ -603,11 +621,57 @@ function itemsPeriodo(a, b) {
   return Object.values(m).map(o => (o.tasa = o.vistos ? o.comprados / o.vistos : null, o));
 }
 
+/*
+ * Inversión de Meta por formación. Los conjuntos de anuncios se nombran como la formación
+ * ("202610_Formación en Mindfulness 2027"): se compara el nombre del conjunto, sin el prefijo
+ * de fecha, con el nombre del producto. Lo que no se parece a ninguna formación queda "sin asignar".
+ */
+const NO_CUENTA = new Set('de del la las el los en y a al para con por un una nueva fecha'.split(' '));
+const palabras = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  .replace(/^\d{6}_/, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(w => w.length > 1 && !NO_CUENTA.has(w));
+function formacionDeConjunto(nombre, catalogo) {
+  const a = new Set(palabras(nombre));
+  if (a.size < 2) return null;
+  let mejor = null, max = 0;
+  catalogo.forEach(c => {
+    const comun = c.p.filter(w => a.has(w)).length;
+    const sim = 2 * comun / (a.size + c.p.length);
+    if (sim > max) { max = sim; mejor = c; }
+  });
+  return max >= 0.6 ? mejor.id : null;
+}
+/* Campañas con nombre codificado cuyos conjuntos no llevan el nombre de la formación */
+const CAMPANIA_FORMACION = [
+  [/MAPASJUNG/i, /mapas del alma/i],
+  [/DIPLOMATURAJUNG/i, /psicolog[ií]a anal[ií]tica/i],
+];
+function inversionPorFormacion(a, b) {
+  const nombres = {};
+  D.items.forEach(x => { nombres[x.item_id] = x.item; });
+  const catalogo = Object.keys(nombres).map(id => ({ id, p: palabras(nombres[id]) }));
+  const porCampania = camp => {
+    const r = CAMPANIA_FORMACION.find(([c]) => c.test(camp));
+    return r ? Object.keys(nombres).find(id => r[1].test(nombres[id]) && !/cuota/i.test(nombres[id])) || null : null;
+  };
+  const ids = idsMeta(), cache = {}, inv = {};
+  let sinAsignar = 0;
+  (D.conjuntos || []).filter(x => en(x, a, b)).forEach(x => {
+    const k = ids.conj(x);
+    if (!(k in cache)) cache[k] = formacionDeConjunto(ids.nomConj(k), catalogo) || porCampania(ids.nomCamp(ids.camp(x)) + ' ' + x.campania);
+    const f = cache[k];
+    if (f) inv[f] = (inv[f] || 0) + (x.gasto_ars || 0); else sinAsignar += x.gasto_ars || 0;
+  });
+  return { inv, sinAsignar, nombres };
+}
 function pFormaciones() {
   const q = ($('buscarF').value || '').toLowerCase();
-  const it = itemsPeriodo(P.a, P.b).filter(o => !q || String(o.item).toLowerCase().includes(q));
-  const tot = { vistos: suma(it, 'vistos'), agregados: suma(it, 'agregados'), en_checkout: suma(it, 'en_checkout'), comprados: suma(it, 'comprados'), ingresos: suma(it, 'ingresos') };
-  tot.tasa = tot.vistos ? tot.comprados / tot.vistos : null;
+  const pauta = inversionPorFormacion(P.a, P.b);
+  const it = itemsPeriodo(P.a, P.b);
+  Object.keys(pauta.inv).forEach(id => { if (!it.some(o => o.id === id)) it.push({ id, item: pauta.nombres[id], vistos: 0, agregados: 0, en_checkout: 0, comprados: 0, ingresos: 0 }); });
+  it.forEach(o => { o.meta = pauta.inv[o.id] || 0; });
+  const itF = it.filter(o => !q || String(o.item).toLowerCase().includes(q));
+  const tot = { vistos: suma(itF, 'vistos'), agregados: suma(itF, 'agregados'), en_checkout: suma(itF, 'en_checkout'), comprados: suma(itF, 'comprados'), ingresos: suma(itF, 'ingresos'), meta: suma(itF, 'meta') };
+  $('notaPautaF').textContent = pauta.sinAsignar ? 'Además hay ' + pesos(pauta.sinAsignar) + ' invertidos en Meta en este período en conjuntos que no corresponden a una formación puntual (públicos generales, campañas institucionales); no se reparten.' : '';
   tabla($('tF'), [
     { t: 'Formación', k: 'item' },
     { t: 'Vieron la ficha', k: 'vistos', f: n0 },
@@ -615,8 +679,8 @@ function pFormaciones() {
     { t: 'Completaron asistentes', k: 'en_checkout', f: n0 },
     { t: 'Se inscribieron', k: 'comprados', f: v => '<b>' + n0(v) + '</b>' },
     { t: 'Ingresos', k: 'ingresos', f: pesos },
-    { t: 'Ficha → inscripción', k: 'tasa', f: v => v == null ? '—' : pct(v, 1) },
-  ], it, { orden: 'vistos', total: tot });
+    { t: 'Invertido en Meta', k: 'meta', f: v => v ? pesos(v) : '—' },
+  ], itF, { orden: 'vistos', total: tot });
 
   const off = {};
   D.ventas.filter(x => en(x, P.a, P.b)).forEach(x => {
@@ -1022,6 +1086,7 @@ async function cargar() {
     $('cargando').innerHTML = 'No se pudieron cargar los datos. Probá recargar la página en unos minutos.';
     return;
   }
+  poblarMeses();
   $('cargando').style.display = 'none'; $('main').style.display = '';
   const g = Object.values(D.estado || {}).map(e => e.cuando).filter(Boolean).sort().pop() || D.generado;   // última corrida real
   $('actualizado').textContent = 'Datos hasta el ' + fechaL(D.hasta) + ' · última actualización ' + fechaL(g.slice(0, 10)) + ' ' + g.slice(11, 16);
